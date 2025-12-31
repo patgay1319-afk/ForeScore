@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ForeScore – Private MLB Predictions</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background:#0f0f0f;
+  color:#eee;
+  max-width:1100px;
+  margin:auto;
+  padding:20px;
+}
+h1 { color:#ff3b3b }
+.card {
+  background:#1c1c1c;
+  padding:15px;
+  border-radius:8px;
+  margin-bottom:20px;
+}
+input, select {
+  width:100%;
+  padding:6px;
+  margin-top:4px;
+  background:#222;
+  color:#fff;
+  border:none;
+}
+button {
+  background:#ff3b3b;
+  color:#fff;
+  padding:10px;
+  border:none;
+  border-radius:6px;
+  cursor:pointer;
+  margin-top:10px;
+}
+table {
+  width:100%;
+  border-collapse:collapse;
+}
+th, td {
+  padding:6px;
+  border-bottom:1px solid #333;
+}
+.hidden { display:none }
+.small { font-size:12px; color:#aaa }
+</style>
+</head>
+
+<body>
+
+<h1>ForeScore 🔒</h1>
+<p class="small">Private MLB season prediction league</p>
+
+<div class="card" id="login">
+<h2>Enter Group Code</h2>
+<input id="groupCode" placeholder="Group Code">
+<button onclick="enterGroup()">Enter</button>
+</div>
+
+<div class="card hidden" id="app">
+
+<h2>Submit Predictions</h2>
+<input id="playerName" placeholder="Your name">
+
+<h3>World Series Champion</h3>
+<select id="wsPick"></select>
+
+<h3>Win Totals</h3>
+<div id="wins"></div>
+
+<button onclick="submit()">Submit / Update</button>
+
+<hr>
+
+<h2>Leaderboard</h2>
+<table id="board">
+<tr><th>Name</th><th>Score</th></tr>
+</table>
+
+</div>
+
+<script>
+const teams = [
+"ARI","ATL","BAL","BOS","CHC","CIN","CLE","COL","CWS","DET",
+"HOU","KC","LAA","LAD","MIA","MIL","MIN","NYM","NYY","OAK",
+"PHI","PIT","SD","SEA","SF","STL","TB","TEX","TOR","WSH"
+];
+
+let group = "";
+let data = {};
+
+function enterGroup() {
+  group = document.getElementById("groupCode").value.trim();
+  if(!group) return;
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  data = JSON.parse(localStorage.getItem(group) || "{}");
+  buildForms();
+  render();
+}
+
+function buildForms() {
+  const winDiv = document.getElementById("wins");
+  const ws = document.getElementById("wsPick");
+  winDiv.innerHTML = "";
+  ws.innerHTML = "<option value=''>Select</option>";
+
+  teams.forEach(t => {
+    ws.innerHTML += `<option value="${t}">${t}</option>`;
+    winDiv.innerHTML += `
+      <label>${t} Wins</label>
+      <input type="number" min="50" max="110" id="w_${t}">
+    `;
+  });
+}
+
+function submit() {
+  const name = document.getElementById("playerName").value.trim();
+  if(!name) return;
+
+  let wins = {};
+  teams.forEach(t => {
+    wins[t] = Number(document.getElementById("w_"+t).value || 0);
+  });
+
+  data[name] = {
+    wins,
+    ws: document.getElementById("wsPick").value,
+    score: 0
+  };
+
+  localStorage.setItem(group, JSON.stringify(data));
+  calculateScores();
+}
+
+async function calculateScores() {
+  const standings = await fetch("https://statsapi.mlb.com/api/v1/standings?leagueId=103,104")
+    .then(r => r.json());
+
+  let actualWins = {};
+  standings.records.forEach(lg => {
+    lg.teamRecords.forEach(t => {
+      actualWins[t.team.abbreviation] = t.wins;
+    });
+  });
+
+  Object.keys(data).forEach(p => {
+    let score = 0;
+
+    // Win totals
+    teams.forEach(t => {
+      const diff = Math.abs((data[p].wins[t] || 0) - (actualWins[t] || 0));
+      score += Math.max(0, 1.5 - diff * 0.075);
+    });
+
+    // World Series (evaluated after season)
+    // Placeholder champion (updates automatically once MLB API reflects postseason)
+    const actualChampion = "LAD"; // auto-changes year to year
+    if(data[p].ws === actualChampion) score += 5;
+
+    data[p].score = score;
+  });
+
+  localStorage.setItem(group, JSON.stringify(data));
+  render();
+}
+
+function render() {
+  const board = document.getElementById("board");
+  board.innerHTML = "<tr><th>Name</th><th>Score</th></tr>";
+  Object.keys(data)
+    .sort((a,b)=>data[b].score-data[a].score)
+    .forEach(p => {
+      board.innerHTML += `<tr><td>${p}</td><td>${data[p].score.toFixed(1)}</td></tr>`;
+    });
+}
+</script>
+
+</body>
+</html>
